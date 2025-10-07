@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Tech Funding Visualizations</title>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <style>
+    body { font-family: sans-serif; }
+    svg { margin: 20px; background: #f9f9f9; }
+    .chart-title { font-size: 18px; font-weight: bold; text-anchor: middle; }
+    .axis-label { font-size: 14px; font-weight: bold; }
+    .bar { fill: steelblue; }
+    .bubble { fill: orange; opacity: 0.7; }
+    .tooltip {
+      position: absolute;
+      text-align: left;
+      padding: 12px;
+      font: 13px sans-serif;
+      background: rgba(0, 0, 0, 0.85);
+      color: white;
+      border-radius: 6px;
+      pointer-events: none;
+      opacity: 0;
+      box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+      max-width: 300px;
+    }
+    .stats-box {
+      background: #f0f0f0;
+      padding: 15px;
+      border-radius: 6px;
+      margin: 20px;
+      border-left: 4px solid steelblue;
+      max-width: 900px;
+    }
+    .stats-box h3 {
+      margin-top: 0;
+      color: #333;
+    }
+    .stat-item {
+      display: inline-block;
+      margin: 5px 15px 5px 0;
+      color: #555;
+    }
+    .stat-value {
+      font-weight: bold;
+      color: steelblue;
+    }
+  </style>
+</head>
+<body>
+  <h1>Tech Funding Data Visualizations</h1>
+
+  <svg id="barChart" width="900" height="500"></svg>
+  <svg id="verticalChart" width="900" height="700"></svg>
+  
+  <h2 style="margin-left: 20px;">Year 2000 Funding Analysis</h2>
+  <div id="stats" class="stats-box"></div>
+  <svg id="histogram" width="1000" height="600"></svg>
+
+  <div class="tooltip" id="tooltip"></div>
+
+  <script>
+    const tooltip = d3.select("#tooltip");
+
+    d3.csv("tech_fundings.csv").then(function(data) {
+      data.forEach(d => {
+        d["Funding Amount (USD)"] = +d["Funding Amount (USD)"];
+        d["Funding Date"] = new Date(d["Funding Date"]);
+        d.Year = d["Funding Date"].getFullYear();
+      });
+
+      // ==========================================
+      // 1. BAR CHART - Top 10 Companies by Funding
+      // ==========================================
+      const topCompanies = data
+        .sort((a,b) => b["Funding Amount (USD)"] - a["Funding Amount (USD)"])
+        .slice(0,10);
+
+      const svg1 = d3.select("#barChart"),
+            margin1 = {top: 50, right: 20, bottom: 120, left: 80},
+            width1 = +svg1.attr("width") - margin1.left - margin1.right,
+            height1 = +svg1.attr("height") - margin1.top - margin1.bottom;
+
+      const g1 = svg1.append("g")
+        .attr("transform", `translate(${margin1.left},${margin1.top})`);
+
+      const x1 = d3.scaleBand()
+        .domain(topCompanies.map(d => d.Company))
+        .range([0, width1])
+        .padding(0.2);
+
+      const y1 = d3.scaleLinear()
+        .domain([0, d3.max(topCompanies, d => d["Funding Amount (USD)"])])
+        .nice()
+        .range([height1, 0]);
+
+      g1.append("g")
+        .attr("transform", `translate(0,${height1})`)
+        .call(d3.axisBottom(x1).tickFormat(d => d.length > 12 ? d.slice(0,12) + "…" : d))
+        .selectAll("text")
+        .attr("transform","rotate(-45)")
+        .style("text-anchor","end")
+        .style("font-size","12px");
+
+      g1.append("g")
+        .call(d3.axisLeft(y1).tickFormat(d => (d/1e9).toFixed(1) + "B"));
+
+      g1.selectAll(".bar")
+        .data(topCompanies)
+        .enter().append("rect")
+        .attr("class","bar")
+        .attr("x", d => x1(d.Company))
+        .attr("y", d => y1(d["Funding Amount (USD)"]))
+        .attr("width", x1.bandwidth())
+        .attr("height", d => height1 - y1(d["Funding Amount (USD)"]))
+        .on("mouseover", (event,d) => {
+          tooltip.transition().duration(200).style("opacity", .9);
+          tooltip.html(`${d.Company}<br>$${(d["Funding Amount (USD)"]/1e6).toFixed(1)}M`)
+                 .style("left", `${event.pageX + 5}px`)
+                 .style("top", `${event.pageY - 28}px`);
+        })
+        .on("mouseout", () => tooltip.transition().duration(500).style("opacity", 0));
+
+      svg1.append("text")
+        .attr("x", width1/2 + margin1.left)
+        .attr("y", 25)
+        .attr("class","chart-title")
+        .text("Top 10 Companies by Funding (USD)");
+
+      svg1.append("text")
+        .attr("x", width1/2 + margin1.left)
+        .attr("y", height1 + margin1.top + 80)
+        .attr("class","axis-label")
+        .text("Company");
+
+      svg1.append("text")
+        .attr("x", -height1/2 - margin1.top)
+        .attr("y", 20)
+        .attr("transform","rotate(-90)")
+        .attr("class","axis-label")
+        .text("Funding Amount (USD, Billions)");
+
+      // ==========================================
+      // 2. HORIZONTAL BAR CHART - Funding by Vertical
+      // ==========================================
+      const fundingByVertical = d3.rollups(
+        data,
+        v => d3.sum(v, d => d["Funding Amount (USD)"]),
+        d => d.Vertical
+      ).map(([Vertical, total]) => ({ Vertical, total }))
+        .sort((a,b) => b.total - a.total)
+        .slice(0, 20);
+
+      const svg2 = d3.select("#verticalChart"),
+            margin2 = {top: 50, right: 40, bottom: 60, left: 250},
+            width2 = +svg2.attr("width") - margin2.left - margin2.right,
+            height2 = +svg2.attr("height") - margin2.top - margin2.bottom;
+
+      const g2 = svg2.append("g")
+        .attr("transform", `translate(${margin2.left},${margin2.top})`);
+
+      const y2 = d3.scaleBand()
+        .domain(fundingByVertical.map(d => d.Vertical))
+        .range([0, height2])
+        .padding(0.3);
+
+      const x2 = d3.scaleLinear()
+        .domain([0, d3.max(fundingByVertical, d => d.total)])
+        .nice()
+        .range([0, width2]);
+
+      g2.append("g")
+        .call(d3.axisLeft(y2).tickSize(0))
+        .selectAll("text")
+        .style("font-size", "12px")
+        .call(selection => selection.each(function() {
+          const text = d3.select(this);
+          const label = text.text();
+          if (label.length > 25) text.text(label.slice(0, 25) + "…");
+        }));
+
+      g2.append("g")
+        .attr("transform", `translate(0,${height2})`)
+        .call(d3.axisBottom(x2).tickFormat(d => (d / 1e9).toFixed(1) + "B"));
+
+      g2.selectAll(".bar")
+        .data(fundingByVertical)
+        .enter().append("rect")
+        .attr("class", "bar")
+        .attr("y", d => y2(d.Vertical))
+        .attr("x", 0)
+        .attr("width", d => x2(d.total))
+        .attr("height", y2.bandwidth())
+        .attr("fill", "#007acc")
+        .on("mouseover", (event, d) => {
+          tooltip.transition().duration(200).style("opacity", .9);
+          tooltip.html(`${d.Vertical}<br>$${(d.total/1e6).toFixed(1)}M`)
+                 .style("left", `${event.pageX + 5}px`)
+                 .style("top", `${event.pageY - 28}px`);
+        })
+        .on("mouseout", () => tooltip.transition().duration(500).style("opacity", 0));
+
+      svg2.append("text")
+        .attr("x", width2/2 + margin2.left)
+        .attr("y", 25)
+        .attr("class", "chart-title")
+        .text("Top 20 Verticals Total Funding");
+
+      // ==========================================
+      // 3. HISTOGRAM - Year 2000 Funding Distribution
+      // ==========================================
+
+      // Filter for year 2000 only
+      const data2000 = data.filter(d => d.Year === 2000);
+
+      // Calculate statistics
+      const totalFunding = d3.sum(data2000, d => d["Funding Amount (USD)"]);
+      const avgFunding = d3.mean(data2000, d => d["Funding Amount (USD)"]);
+      const medianFunding = d3.median(data2000, d => d["Funding Amount (USD)"]);
+      const maxFunding = d3.max(data2000, d => d["Funding Amount (USD)"]);
+      const minFunding = d3.min(data2000, d => d["Funding Amount (USD)"]);
+
+      // Display statistics
+      d3.select("#stats").html(`
+        <h3>Year 2000 Funding Statistics</h3>
+        <div class="stat-item">Total Deals: <span class="stat-value">${data2000.length}</span></div>
+        <div class="stat-item">Total Funding: <span class="stat-value">$${(totalFunding / 1e9).toFixed(2)}B</span></div>
+        <div class="stat-item">Average Funding: <span class="stat-value">$${(avgFunding / 1e6).toFixed(2)}M</span></div>
+        <div class="stat-item">Median Funding: <span class="stat-value">$${(medianFunding / 1e6).toFixed(2)}M</span></div>
+        <div class="stat-item">Largest Deal: <span class="stat-value">$${(maxFunding / 1e6).toFixed(2)}M</span></div>
+        <div class="stat-item">Smallest Deal: <span class="stat-value">$${(minFunding / 1e6).toFixed(2)}M</span></div>
+      `);
+
+      const svg3 = d3.select("#histogram"),
+            margin3 = {top: 60, right: 60, bottom: 80, left: 100},
+            width3 = +svg3.attr("width") - margin3.left - margin3.right,
+            height3 = +svg3.attr("height") - margin3.top - margin3.bottom;
+
+      const g3 = svg3.append("g")
+        .attr("transform", `translate(${margin3.left},${margin3.top})`);
+
+      // Create bins with logarithmic-like spacing for better visualization
+      const thresholds = [
+        0, 1e6, 5e6, 10e6, 25e6, 50e6, 100e6, 250e6, 500e6, 1e9, 5e9
+      ];
+
+      const histogram = d3.bin()
+        .value(d => d["Funding Amount (USD)"])
+        .thresholds(thresholds);
+
+      const bins = histogram(data2000);
+
+      // X scale
+      const x3 = d3.scaleLinear()
+        .domain([0, d3.max(thresholds)])
+        .range([0, width3]);
+
+      // Y scale
+      const y3 = d3.scaleLinear()
+        .domain([0, d3.max(bins, d => d.length)])
+        .nice()
+        .range([height3, 0]);
+
+      // Add X axis
+      const xAxis3 = g3.append("g")
+        .attr("transform", `translate(0,${height3})`)
+        .call(d3.axisBottom(x3)
+          .tickValues([0, 1e6, 5e6, 10e6, 25e6, 50e6, 100e6, 250e6, 500e6, 1e9])
+          .tickFormat(d => {
+            if (d === 0) return "$0";
+            if (d >= 1e9) return "$" + (d/1e9) + "B";
+            return "$" + (d/1e6) + "M";
+          }));
+
+      xAxis3.selectAll("text")
+        .attr("transform", "rotate(-45)")
+        .style("text-anchor", "end")
+        .style("font-size", "11px");
+
+      // Add Y axis
+      g3.append("g")
+        .call(d3.axisLeft(y3).ticks(10))
+        .selectAll("text")
+        .style("font-size", "12px");
+
+      // Add grid lines for better readability
+      g3.append("g")
+        .attr("class", "grid")
+        .style("stroke", "#e0e0e0")
+        .style("stroke-opacity", 0.5)
+        .call(d3.axisLeft(y3)
+          .ticks(10)
+          .tickSize(-width3)
+          .tickFormat("")
+        );
+
+      // Add bars
+      g3.selectAll(".bar")
+        .data(bins)
+        .enter().append("rect")
+        .attr("class", "bar")
+        .attr("x", d => x3(d.x0) + 1)
+        .attr("y", d => y3(d.length))
+        .attr("width", d => Math.max(0, x3(d.x1) - x3(d.x0) - 2))
+        .attr("height", d => height3 - y3(d.length))
+        .on("mouseover", (event, d) => {
+          tooltip.transition().duration(200).style("opacity", 1);
+          const rangeStart = d.x0 >= 1e9 ? `$${(d.x0/1e9).toFixed(1)}B` : `$${(d.x0/1e6).toFixed(1)}M`;
+          const rangeEnd = d.x1 >= 1e9 ? `$${(d.x1/1e9).toFixed(1)}B` : `$${(d.x1/1e6).toFixed(1)}M`;
+          
+          const companyList = d.length <= 5 
+            ? d.map(company => `<br>• ${company.Company}`).join('')
+            : `<br><em>Top companies:</em>${d.slice(0, 5).map(c => `<br>• ${c.Company}`).join('')}<br><em>...and ${d.length - 5} more</em>`;
+          
+          tooltip.html(`
+            <strong>Range:</strong> ${rangeStart} - ${rangeEnd}<br>
+            <strong>Number of deals:</strong> ${d.length}${companyList}
+          `)
+          .style("left", `${event.pageX + 10}px`)
+          .style("top", `${event.pageY - 10}px`);
+        })
+        .on("mouseout", () => {
+          tooltip.transition().duration(300).style("opacity", 0);
+        });
+
+      // Add title
+      svg3.append("text")
+        .attr("x", width3/2 + margin3.left)
+        .attr("y", 30)
+        .attr("class", "chart-title")
+        .text("Distribution of Funding Amounts in Year 2000");
+
+      // Add X axis label
+      svg3.append("text")
+        .attr("x", width3/2 + margin3.left)
+        .attr("y", height3 + margin3.top + 65)
+        .attr("class", "axis-label")
+        .attr("text-anchor", "middle")
+        .text("Funding Amount (USD)");
+
+      // Add Y axis label
+      svg3.append("text")
+        .attr("x", -(height3/2 + margin3.top))
+        .attr("y", 20)
+        .attr("transform", "rotate(-90)")
+        .attr("class", "axis-label")
+        .attr("text-anchor", "middle")
+        .text("Number of Deals");
+
+    });
+  </script>
+</body>
+</html>
